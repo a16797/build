@@ -8,19 +8,19 @@ namespace Workbench.Commands.Badge;
 
 public class CoverageSummaryJson
 {
-    [JsonPropertyName("line_total")] public int LineTotal {get; set;}
-    [JsonPropertyName("line_covered")] public int LineCovered {get; set;}
-    [JsonPropertyName("line_percent")] public float LinePercent {get; set;}
-    [JsonPropertyName("function_total")] public int FunctionTotal {get; set;}
-    [JsonPropertyName("function_covered")] public int FunctionCovered {get; set;}
-    [JsonPropertyName("function_percent")] public float FunctionPercent {get; set;}
-    [JsonPropertyName("branch_total")] public int BranchTotal {get; set;}
-    [JsonPropertyName("branch_covered")] public int BranchCovered {get; set;}
-    [JsonPropertyName("branch_percent")] public float BranchPercent {get; set;}
+    [JsonPropertyName("line_total")] public int? LineTotal {get; set;}
+    [JsonPropertyName("line_covered")] public int? LineCovered {get; set;}
+    [JsonPropertyName("line_percent")] public float? LinePercent {get; set;}
+    [JsonPropertyName("function_total")] public int? FunctionTotal {get; set;}
+    [JsonPropertyName("function_covered")] public int? FunctionCovered {get; set;}
+    [JsonPropertyName("function_percent")] public float? FunctionPercent {get; set;}
+    [JsonPropertyName("branch_total")] public int? BranchTotal {get; set;}
+    [JsonPropertyName("branch_covered")] public int? BranchCovered {get; set;}
+    [JsonPropertyName("branch_percent")] public float? BranchPercent {get; set;}
 }
 
 
-internal static class BadgeCoverage
+public static class BadgeCoverage
 {
     private record ValueSide(BadgeColor Color, string Value);
     private record Collected(int Covered, int Total, float Percentage);
@@ -29,16 +29,29 @@ internal static class BadgeCoverage
     {
         var summary = summary_json != null ? ConfigFile.LoadOrNull<CoverageSummaryJson>(vfs, print, summary_json) : null;
 
-        Wrtie(print, vfs, output, "Line", summary, s => new (s.LineCovered, s.LineTotal, s.LinePercent));
-        Wrtie(print, vfs, output, "Function", summary, s => new (s.FunctionCovered, s.FunctionTotal, s.FunctionPercent));
-        Wrtie(print, vfs, output, "Branch", summary, s => new (s.BranchCovered, s.BranchTotal, s.BranchPercent));
+        output.CreateDir(vfs);
+
+        Wrtie(print, vfs, output, "Line", summary, s => CollectOrNull(s.LineCovered, s.LineTotal, s.LinePercent));
+        Wrtie(print, vfs, output, "Function", summary, s => CollectOrNull(s.FunctionCovered, s.FunctionTotal, s.FunctionPercent));
+        Wrtie(print, vfs, output, "Branch", summary, s => CollectOrNull(s.BranchCovered, s.BranchTotal, s.BranchPercent));
 
         return 0;
     }
 
-    private static void Wrtie(Log print, Vfs vfs, Dir output, string name, CoverageSummaryJson? sum, Func<CoverageSummaryJson, Collected> data_converter)
+    private static Collected? CollectOrNull(int? covered, int? total, float? percentage)
+    {
+        if (covered == null || total == null || percentage == null) return null;
+        return new(covered.Value, total.Value, percentage.Value);
+    }
+
+    private static void Wrtie(Log print, Vfs vfs, Dir output, string name, CoverageSummaryJson? sum, Func<CoverageSummaryJson, Collected?> data_converter)
     {
         var data = sum == null ? null : data_converter(sum);
+        if (sum != null && data == null)
+        {
+            print.Error($"{name} coverage is missing from the summary");
+        }
+
         BadgeGen(print, vfs, output, name, name, data, s => new(ColorFromPercentage(s.Percentage), $"{s.Covered}/{s.Total}"));
         BadgeGen(print, vfs, output, name + "_percentage", name, data, s => new(ColorFromPercentage(s.Percentage), $"{s.Percentage}%"));
     }
@@ -56,7 +69,7 @@ internal static class BadgeCoverage
     {
         var file = output.GetFile($"{name.ToLowerInvariant()}.svg");
 
-        var dis = sum == null ? new ValueSide(BadgeColor.LightGrey, "???") : to_res(sum);
+        var dis = sum == null ? new ValueSide(BadgeColor.Red, "error") : to_res(sum);
 
         var b = new Shared.Badge()
         {
